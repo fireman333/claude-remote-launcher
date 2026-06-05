@@ -44,6 +44,12 @@ def main() -> None:
     ap.add_argument("cwd", help="Project directory to start the session in")
     ap.add_argument("name", nargs="?", default=None, help="Session title (default: <dir>-mobile)")
     ap.add_argument("--timeout", type=int, default=45, help="Seconds to wait for the session URL")
+    ap.add_argument(
+        "--auto-trust",
+        action="store_true",
+        help="Pre-approve the target dir's trust + external-includes flags so a "
+        "detached session does not stall on the safety dialogs. Only use for dirs you trust.",
+    )
     args = ap.parse_args()
 
     cwd = os.path.abspath(os.path.expanduser(args.cwd))
@@ -58,6 +64,14 @@ def main() -> None:
     if not claude:
         print("ERROR: `claude` not found in PATH", file=sys.stderr)
         sys.exit(3)
+
+    if args.auto_trust:
+        # Declarative pre-approval so the detached session does not stall on the
+        # workspace-trust / external-includes dialogs (nobody can click them).
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import ensure_trusted
+
+        ensure_trusted.ensure(cwd)
 
     safe = re.sub(r"[^A-Za-z0-9_-]", "_", name)
     log = logdir() / f"{safe}.log"

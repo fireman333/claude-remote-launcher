@@ -46,6 +46,20 @@ That's the ~5% gap this skill fills.
 - Python 3.9+ (standard library only — no dependencies).
 - macOS or Linux.
 
+## Workspace trust (`--auto-trust`)
+
+The first time `claude` opens a directory it can show two one-time confirmation
+dialogs: **workspace trust** ("Is this a project you trust?") and, if that dir's
+`CLAUDE.md` uses `@import`, an **external-includes** approval. A *detached*
+session has nobody to click them, so it stalls until timeout.
+
+`--auto-trust` (or running `scripts/ensure_trusted.py <dir>` beforehand)
+declaratively sets `hasTrustDialogAccepted` and
+`hasClaudeMdExternalIncludesApproved` to `True` for that directory in
+`~/.claude.json` — the equivalent of clicking "trust". It is **off by default**
+and only touches those two booleans (atomic write, everything else preserved).
+Use it only for directories you actually trust.
+
 ## Install
 
 Clone into your Claude Code skills directory:
@@ -67,7 +81,7 @@ The scripts work standalone too:
 python3 scripts/list_recent_projects.py --limit 10
 
 # Open a phone-attachable session in one of them
-python3 scripts/launch_remote.py ~/code/my-project "my-project-mobile"
+python3 scripts/launch_remote.py ~/code/my-project "my-project-mobile" --auto-trust
 #   -> URL: https://claude.ai/code/session_XXXX
 
 # List / stop running launcher sessions

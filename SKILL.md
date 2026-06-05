@@ -46,13 +46,30 @@ one to open remotely (or let them give an explicit path / the current dir).
 ### 3. Launch a phone-attachable session in the chosen dir
 
 ```bash
-python3 scripts/launch_remote.py "<chosen-project-dir>" "<optional-session-name>"
+python3 scripts/launch_remote.py "<chosen-project-dir>" "<optional-session-name>" --auto-trust
 ```
 
 - Spawns a **detached** `claude --remote-control` daemon in that directory
   (survives this session exiting; double-fork + setsid + PTY).
 - Waits up to ~45s and prints `URL: https://claude.ai/code/session_…` plus the
   pid file and log path.
+- `--auto-trust` pre-approves the dir's safety flags first (see below). Needed
+  for any dir not already opened+approved — a detached session has nobody to
+  click the confirmation dialogs, so without this it silently stalls to timeout.
+
+#### Why `--auto-trust`: the two blocking dialogs
+
+The first time `claude` opens a directory it can show two one-time dialogs:
+
+- **workspace trust** — "Is this a project you trust?"
+- **external-includes** — appears if that dir's `CLAUDE.md` uses `@import`
+
+A detached session can't click either, so it hangs until timeout. `--auto-trust`
+(or running `scripts/ensure_trusted.py <dir>` beforehand) declaratively sets both
+`hasTrustDialogAccepted` and `hasClaudeMdExternalIncludesApproved` to `True` for
+that dir in `~/.claude.json` — the equivalent of you clicking "trust". It is
+**off by default** and should only be used for directories you actually trust
+(which is the case here: the user picks from their own recent-projects list).
 
 Relay the `URL` to the user with these connect options:
 
