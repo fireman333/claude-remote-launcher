@@ -53,6 +53,9 @@ python3 scripts/launch_remote.py "<chosen-project-dir>" "<optional-session-name>
   (survives this session exiting; double-fork + setsid + PTY).
 - Waits up to ~45s and prints `URL: https://claude.ai/code/session_…` plus the
   pid file and log path.
+- Starts on **Opus 4.8 (1M context)** by default. Override with
+  `--model <alias-or-name>` (e.g. `--model sonnet`); quote the value since the
+  default `claude-opus-4-8[1m]` contains shell-glob brackets.
 - `--auto-trust` pre-approves the dir's safety flags first (see below). Needed
   for any dir not already opened+approved — a detached session has nobody to
   click the confirmation dialogs, so without this it silently stalls to timeout.

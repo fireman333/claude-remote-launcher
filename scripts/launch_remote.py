@@ -45,6 +45,11 @@ def main() -> None:
     ap.add_argument("name", nargs="?", default=None, help="Session title (default: <dir>-mobile)")
     ap.add_argument("--timeout", type=int, default=45, help="Seconds to wait for the session URL")
     ap.add_argument(
+        "--model",
+        default="claude-opus-4-8[1m]",
+        help="Model for the remote session (alias or full name). Default: Opus 4.8 1M context.",
+    )
+    ap.add_argument(
         "--auto-trust",
         action="store_true",
         help="Pre-approve the target dir's trust + external-includes flags so a "
@@ -122,7 +127,7 @@ def main() -> None:
                 os.close(fd)
             except OSError:
                 pass
-        os.execv(claude, [claude, "--remote-control", name])
+        os.execv(claude, [claude, "--model", args.model, "--remote-control", name])
         os._exit(127)
 
     # daemon: drain the PTY master into the log so the kernel buffer never fills.
