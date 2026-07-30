@@ -1,6 +1,6 @@
 ---
 name: claude-remote-launcher
-description: Spawn a phone-attachable Claude Code Remote Control session in any recent project directory, straight from a running Claude Code session — without going back to a desktop terminal. Lists your most recently active project folders (read from real `cwd` in transcripts, not mangled folder names), lets you pick one, starts a detached `claude --remote-control` daemon there, and returns the claude.ai/code session URL you can open or scan on your phone. Use when you're away from your desk (on a phone / tablet / remote) and want to open a NEW local Claude Code session you can take over from the Claude mobile app or claude.ai/code. Triggers — `/remote-launch`, `/rc-launch`, "開一個手機能接手的 session", "遠端開一個 claude code", "列最近專案遠端開", "spawn a remote control session", "start a session I can pick up on my phone".
+description: 'claude-remote-launcher: spawn a phone-attachable Claude Code Remote Control session in any recent project dir from inside a running session — detached daemon, returns the claude.ai/code URL to open/scan on your phone. Trigger: /remote-launch, /rc-launch, "開一個手機能接手的 session", "遠端開一個 claude code", "列最近專案遠端開", "spawn a remote control session", "start a session I can pick up on my phone".'
 ---
 
 # Claude Code Remote Launcher
@@ -19,6 +19,19 @@ locally on your machine; the phone/browser is just a window into it.
 - Claude Code **v2.1.51+** (`claude --version`)
 - Signed in with a **claude.ai** account via `/login` (Pro/Max/Team/Enterprise).
   **API keys are not supported** by Remote Control.
+- The login must be live for a **standalone `claude` process**, not just for the
+  session you are typing in. Running inside the Claude **desktop app** is not
+  enough: the app refreshes its OAuth token host-side and does not write the
+  fresh one back, so a detached daemon spawned from an app session can sit at
+  *"Not logged in"* forever. Check with:
+
+  ```bash
+  claude auth status
+  ```
+
+  `{"loggedIn": false}` means this launcher cannot work yet — open a real Terminal,
+  run `claude`, `/login` once. `launch_remote.py` runs this check itself before
+  spawning anything and exits 5 with that instruction rather than stalling.
 - `claude` must have accepted the workspace-trust dialog for the target dir at
   least once.
 
@@ -53,26 +66,51 @@ python3 scripts/launch_remote.py "<chosen-project-dir>" "<optional-session-name>
   (survives this session exiting; double-fork + setsid + PTY).
 - Waits up to ~45s and prints `URL: https://claude.ai/code/session_…` plus the
   pid file and log path.
-- Starts on **Opus 4.8 (1M context)** by default. Override with
+- Starts on **Opus 5 (1M context)** by default. Override with
   `--model <alias-or-name>` (e.g. `--model sonnet`); quote the value since the
-  default `claude-opus-4-8[1m]` contains shell-glob brackets.
+  default `claude-opus-5[1m]` contains shell-glob brackets.
 - `--auto-trust` pre-approves the dir's safety flags first (see below). Needed
   for any dir not already opened+approved — a detached session has nobody to
   click the confirmation dialogs, so without this it silently stalls to timeout.
+- On failure it prints the **ANSI-stripped tail of the PTY log** plus targeted
+  hints, so you see the actual blocker instead of `check log:` pointing at a file
+  full of escape sequences. `--log-tail N` changes how many lines. It also stops
+  the stuck daemon so a failed launch leaves nothing running.
+- Known dead-end states (`Not logged in`, auth failure, Remote-Control refusal)
+  abort the wait in ~2s instead of burning the whole timeout.
+- The daemon is exec'd with a **whitelisted environment** (`HOME`/`USER`/`PATH`/
+  `TERM`/locale/`TMPDIR` only). Remote Control refuses to run for a process
+  carrying an API key, an OAuth token, a scoped-token env or a redirected
+  `ANTHROPIC_BASE_URL` — and the session you launch from sets several of those
+  for its children, so inheriting them breaks an otherwise fine login.
 
-#### Why `--auto-trust`: the two blocking dialogs
+#### The three blocking dialogs
 
-The first time `claude` opens a directory it can show two one-time dialogs:
+`claude` can show three one-time dialogs at startup, none of which a detached
+session can answer:
 
-- **workspace trust** — "Is this a project you trust?"
-- **external-includes** — appears if that dir's `CLAUDE.md` uses `@import`
+| Dialog | When | Handled by |
+|---|---|---|
+| **workspace trust** — "Is this a project you trust?" | first time a dir is opened | `--auto-trust` |
+| **external-includes** | that dir's `CLAUDE.md` uses `@import` | `--auto-trust` |
+| **Settings Warning** — "N values were skipped… 1. Continue" | any settings file has an invalid entry (e.g. an allow rule written `Read /path/**` instead of `Read(/path/**)`) | auto-dismiss, **on by default** |
 
-A detached session can't click either, so it hangs until timeout. `--auto-trust`
-(or running `scripts/ensure_trusted.py <dir>` beforehand) declaratively sets both
-`hasTrustDialogAccepted` and `hasClaudeMdExternalIncludesApproved` to `True` for
-that dir in `~/.claude.json` — the equivalent of you clicking "trust". It is
+`--auto-trust` (or `scripts/ensure_trusted.py <dir>` beforehand) declaratively
+sets `hasTrustDialogAccepted` and `hasClaudeMdExternalIncludesApproved` to `True`
+for that dir in `~/.claude.json` — the equivalent of you clicking "trust". It is
 **off by default** and should only be used for directories you actually trust
 (which is the case here: the user picks from their own recent-projects list).
+
+The settings warning can't be pre-approved declaratively, so the daemon watches
+the PTY and presses Enter for it — but **only** for dialogs on an explicit
+whitelist (`SAFE_DIALOGS` in `launch_remote.py`) whose default action is
+non-destructive, capped at 3 keypresses, and never after the session URL appears.
+Any other prompt is deliberately left blocking so it shows up in the diagnostics
+rather than being blind-answered. `--no-auto-dismiss` turns it off.
+
+The launcher also prints a `WARN:` line naming any malformed allow rule it finds
+(with the corrected `Tool(pattern)` form) so the underlying settings bug is
+visible — it never edits your settings files.
 
 Relay the `URL` to the user with these connect options:
 
@@ -94,6 +132,28 @@ python3 scripts/stop_remote.py <name>     # stop one
 python3 scripts/stop_remote.py --all      # stop all
 ```
 
+## Troubleshooting
+
+Exit codes from `launch_remote.py`:
+
+| Code | Meaning | Fix |
+|---|---|---|
+| 2 | target is not a directory | check the path |
+| 3 | `claude` not on `PATH` | install / fix PATH |
+| 4 | no URL: blocked / died / timed out (the message says which) | read the printed log tail + `HINT:` lines |
+| 5 | `claude auth status` reports not signed in | Terminal → `claude` → `/login`, then relaunch (`--skip-auth-check` overrides) |
+
+If you get code 4, the printed tail is the ground truth — do not guess. Both
+failures seen in the wild were invisible before the tail existed: a Settings
+Warning dialog nobody could click, and a `Not logged in` statusline.
+
+Unverified alternative worth trying if `--remote-control` keeps misbehaving:
+`claude remote-control --name <name>` (the **subcommand**, not the flag) is the
+server-mode entry point. It *exits with an error* when the login is ineligible,
+where the flag form starts an interactive session anyway and only shows a failure
+notice later — i.e. exactly the hang this skill had to work around. It was not
+adopted because its URL/session semantics could not be tested while logged out.
+
 ## Limits (tell the user upfront)
 
 - **The local process must stay alive.** If the whole machine sleeps with no
@@ -110,4 +170,18 @@ python3 scripts/stop_remote.py --all      # stop all
   `~/.claude/projects` folder name (folder names turn `study-rpg` into
   `study/rpg`).
 - `claude` is resolved with `shutil.which`, which ignores shell aliases such as
-  a `claude` aliased to `caffeinate -s claude`.
+  a `claude` aliased to `caffeinate -s claude`. Note this can differ from the
+  binary running *your* session: the desktop app uses its own bundled copy at
+  `$CLAUDE_CODE_EXECPATH`, so `claude --version` on `PATH` may be older.
+- The daemon's PTY is sized 200x50 on purpose. At the default width the TUI wraps
+  or ellipsizes the session URL and the URL regex stops matching it. Dialog
+  signatures are matched with all whitespace removed for the same reason — the TUI
+  spaces words with cursor escapes and re-wraps by width.
+- The URL matcher accepts both `session_…` and `cse_…` ids; the compat shim that
+  rewrites one into the other is behind a flag that may be off.
+- The daemon redirects its own stdio to /dev/null. Without that it holds the
+  caller's stdout open for its whole life, so `launch_remote.py … | tee` hangs
+  long past `--timeout`. After the URL is captured the log sink also switches to
+  /dev/null, since a long-lived TUI redraws forever.
+- The launcher waits on the log *and* the daemon's pid file, so if `claude` dies
+  early it reports in seconds rather than burning the whole timeout.

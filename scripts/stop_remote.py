@@ -10,6 +10,7 @@ Usage:
 import argparse
 import os
 import signal
+import subprocess
 import sys
 from pathlib import Path
 
@@ -39,9 +40,25 @@ def sessions() -> list[tuple[str, int]]:
     return out
 
 
+def is_claude(pid: int) -> bool:
+    """Guard against pid reuse: a stale pid file may now name someone else's
+    process, and SIGTERM to whatever inherited that number is not recoverable."""
+    try:
+        out = subprocess.run(
+            ["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=5
+        ).stdout
+    except OSError:
+        return True  # cannot tell; don't refuse to clean up our own daemons
+    return "claude" in out.lower()
+
+
 def stop(name: str, pid: int) -> None:
     if not alive(pid):
         print(f"  {name}: already gone (pid {pid})")
+        (logdir() / f"{name}.pid").unlink(missing_ok=True)  # drop the stale entry
+        return
+    if not is_claude(pid):
+        print(f"  {name}: pid {pid} is not a claude process — refusing to kill it", file=sys.stderr)
         return
     try:
         os.kill(pid, signal.SIGTERM)

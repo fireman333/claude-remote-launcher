@@ -42,16 +42,31 @@ That's the ~5% gap this skill fills.
 - Claude Code **v2.1.51+** (`claude --version`)
 - Signed in with a **claude.ai** account (`/login`) on a **Pro / Max / Team /
   Enterprise** plan. Remote Control does **not** support API keys.
+- That login must be live for a **standalone** `claude` process — verify with
+  `claude auth status` (expects `"loggedIn": true`). Being signed in inside the
+  Claude desktop app is *not* sufficient: the app refreshes its OAuth token
+  host-side without writing the fresh one back, so a detached daemon can find a
+  stale credential and sit at "Not logged in" forever. The launcher runs this
+  check itself and exits 5 with instructions rather than stalling.
 - The target directory has accepted the workspace-trust dialog once.
 - Python 3.9+ (standard library only — no dependencies).
 - macOS or Linux.
 
-## Workspace trust (`--auto-trust`)
+## Startup dialogs (`--auto-trust`, auto-dismiss)
 
-The first time `claude` opens a directory it can show two one-time confirmation
-dialogs: **workspace trust** ("Is this a project you trust?") and, if that dir's
-`CLAUDE.md` uses `@import`, an **external-includes** approval. A *detached*
-session has nobody to click them, so it stalls until timeout.
+`claude` can show three one-time confirmation dialogs at startup, and a
+*detached* session has nobody to click any of them, so it stalls until timeout:
+**workspace trust** ("Is this a project you trust?"), an **external-includes**
+approval if that dir's `CLAUDE.md` uses `@import`, and a **Settings Warning** if
+any settings file holds an invalid entry (e.g. an allow rule written
+`Read /path/**` instead of `Read(/path/**)`).
+
+The first two are pre-approved by `--auto-trust` (below). The settings warning
+cannot be pre-approved declaratively, so the daemon watches the PTY and presses
+Enter for it — but only for dialogs on an explicit whitelist whose default action
+is non-destructive, capped at 3 keypresses, and never once the session is live.
+Any other prompt is left blocking on purpose so it surfaces in the diagnostics
+instead of being blind-answered. Disable with `--no-auto-dismiss`.
 
 `--auto-trust` (or running `scripts/ensure_trusted.py <dir>` beforehand)
 declaratively sets `hasTrustDialogAccepted` and
