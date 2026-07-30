@@ -94,13 +94,18 @@ session can answer:
 | **workspace trust** — "Is this a project you trust?" | first time a dir is opened | `--auto-trust` |
 | **external-includes** | that dir's `CLAUDE.md` uses `@import` | `--auto-trust` |
 | **Settings Warning** — "N values were skipped… 1. Continue" | any settings file has an invalid entry (e.g. an allow rule written `Read /path/**` instead of `Read(/path/**)`) | auto-dismiss (Enter), **on by default** |
-| **Claude in Chrome** — "Yes, use my browser / keep browser tools off" | the Chrome extension is installed and no choice is recorded yet | auto-**decline** (Esc), on by default |
+| **Claude in Chrome** — extension-detected consent, then an info panel | the Chrome integration is enabled | prevented by `--no-chrome`, **passed by default** |
 
-Answering the Chrome prompt writes `claudeInChromeDefaultEnabled` into
-`~/.claude.json`, so declining it once means **new sessions default to browser
-tools off** — including your own desktop ones. Turn them back on with `/chrome`
-in an interactive session. The launcher declines rather than accepts because
-granting browser access is the owner's call, not the daemon's.
+The Chrome panels are *prevented*, not answered. Answering either one writes
+`claudeInChromeDefaultEnabled` into `~/.claude.json`, so a daemon that "just
+declines" silently flips browser tools off for **all** future sessions including
+your own desktop ones — a global consent decision no unattended process should
+make. `--no-chrome` sidesteps both panels and leaves your config alone. An
+unattended phone-driven session also has no business driving your real browser.
+
+`--allow-chrome` opts back in, and then the panels *will* block the launch (they
+show up in the diagnostics) because answering them is yours to do, not the
+daemon's.
 
 `--auto-trust` (or `scripts/ensure_trusted.py <dir>` beforehand) declaratively
 sets `hasTrustDialogAccepted` and `hasClaudeMdExternalIncludesApproved` to `True`

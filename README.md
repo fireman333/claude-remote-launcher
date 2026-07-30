@@ -63,10 +63,17 @@ any settings file holds an invalid entry (e.g. an allow rule written
 
 The first two are pre-approved by `--auto-trust` (below). The settings warning
 cannot be pre-approved declaratively, so the daemon watches the PTY and presses
-Enter for it — but only for dialogs on an explicit whitelist whose default action
-is non-destructive, capped at 3 keypresses, and never once the session is live.
-Any other prompt is left blocking on purpose so it surfaces in the diagnostics
-instead of being blind-answered. Disable with `--no-auto-dismiss`.
+Enter for it — but only for dialogs on an explicit whitelist whose keypress
+decides nothing on your behalf, capped at 3 keypresses, and never once the
+session is live. Any other prompt is left blocking on purpose so it surfaces in
+the diagnostics instead of being blind-answered. Disable with `--no-auto-dismiss`.
+
+The Chrome integration raises its own consent panels, which are **prevented**
+rather than answered: the daemon is started with `--no-chrome`. Answering those
+panels either way persists `claudeInChromeDefaultEnabled` to `~/.claude.json`, so
+a daemon that "just declines" would silently flip browser tools off for every
+future session on the machine. `--allow-chrome` opts back in and accepts that the
+panels will then block the launch.
 
 `--auto-trust` (or running `scripts/ensure_trusted.py <dir>` beforehand)
 declaratively sets `hasTrustDialogAccepted` and

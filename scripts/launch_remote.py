@@ -14,11 +14,12 @@ two mechanisms keep it from stalling to timeout:
 
 - `--auto-trust` declaratively pre-approves the workspace-trust and
   external-includes flags for the directory (see ensure_trusted.py).
-- the daemon watches the PTY for *whitelisted* startup dialogs and answers them
-  with a non-destructive key: Enter to acknowledge the settings-validation
-  warning, Esc to decline the Claude-in-Chrome prompt (so the remote session
-  starts without browser tools rather than granting them unasked). Everything
-  else is left blocking and shows up in the failure diagnostics instead.
+- the daemon watches the PTY for *whitelisted* startup dialogs and answers only
+  those, with a key that decides nothing on the owner's behalf (currently: Enter
+  to acknowledge the settings-validation warning).
+- `--no-chrome` is passed by default, which prevents the Claude-in-Chrome consent
+  panels from ever appearing rather than answering them. Everything not covered
+  by those three is left blocking and surfaces in the failure diagnostics.
 
 macOS + Linux compatible. No third-party dependencies.
 
@@ -75,22 +76,18 @@ ANSI_RE = re.compile(
 # Needles are whitespace-free: the TUI spaces words with cursor-position escapes
 # and re-wraps by terminal width, so only a squashed comparison is stable.
 #
-# Two rules for adding an entry: the keypress must be non-destructive, and where
-# the dialog grants a capability we send the *declining* key, never the default.
-# Hence the Chrome prompt gets Esc: its highlighted default is "Yes, use my
-# browser", and nobody may grant browser access on the owner's behalf. Likewise
-# the *error* variant of the settings dialog puts "Fix with Claude" in slot 1, so
-# requiring a literal "1.Continue" is what keeps Enter off that path.
+# An entry must clear two bars: the keypress is non-destructive, and it decides
+# nothing on the owner's behalf. Consent dialogs therefore do NOT belong here —
+# prevent them instead (that is what --no-chrome does for the Chrome panels).
+# Answering one by "declining" is not neutral either: Esc on the Chrome prompt
+# persists claudeInChromeDefaultEnabled=false into the owner's global config.
+# Note the *error* variant of the settings dialog puts "Fix with Claude" in slot
+# 1, so requiring a literal "1.Continue" is what keeps Enter off that path.
 SAFE_DIALOGS = (
     (
         "settings-validation-warning",
         ("SettingsWarning", "1.Continue", "Entertoconfirm"),
         b"\r",  # acknowledge that invalid settings entries were skipped
-    ),
-    (
-        "chrome-extension-consent",
-        ("ClaudeinChromeextensiondetected", "Esctokeepbrowsertoolsoff"),
-        b"\x1b",  # decline: the remote session starts without browser tools
     ),
 )
 MAX_DISMISS = 3  # hard cap so a redraw loop can never turn into a keypress storm
@@ -331,6 +328,12 @@ def main() -> None:
         "detached session does not stall on the safety dialogs. Only use for dirs you trust.",
     )
     ap.add_argument(
+        "--allow-chrome",
+        action="store_true",
+        help="Let the remote session use the Chrome integration. Off by default: it "
+        "raises startup consent panels a detached session cannot answer.",
+    )
+    ap.add_argument(
         "--no-auto-dismiss",
         dest="auto_dismiss",
         action="store_false",
@@ -455,7 +458,15 @@ def main() -> None:
                 os.close(fd)
             except OSError:
                 pass
-        os.execve(claude, [claude, "--model", args.model, "--remote-control", name], daemon_env())
+        argv = [claude, "--model", args.model, "--remote-control", name]
+        if not args.allow_chrome:
+            # Keep the daemon out of the owner's Chrome. Two reasons: an unattended
+            # phone-driven session has no business driving their real browser, and
+            # the Chrome integration raises consent panels at startup that nobody
+            # can answer — answering them for the owner is not ours to do, and
+            # declining rewrites their global claudeInChromeDefaultEnabled.
+            argv.append("--no-chrome")
+        os.execve(claude, argv, daemon_env())
         os._exit(127)
 
     # daemon: drain the PTY master into the log so the kernel buffer never fills.
