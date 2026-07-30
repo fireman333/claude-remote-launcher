@@ -14,10 +14,11 @@ two mechanisms keep it from stalling to timeout:
 
 - `--auto-trust` declaratively pre-approves the workspace-trust and
   external-includes flags for the directory (see ensure_trusted.py).
-- the daemon watches the PTY for a *whitelisted* startup dialog whose default
-  action is non-destructive (currently only the settings-validation warning) and
-  presses Enter for it. Everything else is left alone and shows up in the
-  timeout diagnostics instead.
+- the daemon watches the PTY for *whitelisted* startup dialogs and answers them
+  with a non-destructive key: Enter to acknowledge the settings-validation
+  warning, Esc to decline the Claude-in-Chrome prompt (so the remote session
+  starts without browser tools rather than granting them unasked). Everything
+  else is left blocking and shows up in the failure diagnostics instead.
 
 macOS + Linux compatible. No third-party dependencies.
 
@@ -37,6 +38,7 @@ import json
 import os
 import pty
 import re
+import select
 import shutil
 import signal
 import struct
@@ -67,24 +69,32 @@ ANSI_RE = re.compile(
     rb"|\x1b[@-Z\\-_]"  # remaining single-char escapes
 )
 
-# Startup dialogs the daemon may answer for itself. A dialog qualifies only if
-# its highlighted default is non-destructive — here "1. Continue", which just
-# acknowledges that invalid settings entries were skipped. `needles` must ALL
-# appear in the cleaned PTY text; keep them specific so no other prompt (trust,
-# permission, update) can ever match.
+# Startup dialogs the daemon may answer for itself. `needles` must ALL appear in
+# the cleaned PTY text; keep them specific so no other prompt (trust, permission,
+# update) can ever match.
 # Needles are whitespace-free: the TUI spaces words with cursor-position escapes
-# and re-wraps by terminal width, so only a squashed comparison is stable. Note
-# the *error* variant of this dialog puts "Fix with Claude" in slot 1, so
+# and re-wraps by terminal width, so only a squashed comparison is stable.
+#
+# Two rules for adding an entry: the keypress must be non-destructive, and where
+# the dialog grants a capability we send the *declining* key, never the default.
+# Hence the Chrome prompt gets Esc: its highlighted default is "Yes, use my
+# browser", and nobody may grant browser access on the owner's behalf. Likewise
+# the *error* variant of the settings dialog puts "Fix with Claude" in slot 1, so
 # requiring a literal "1.Continue" is what keeps Enter off that path.
 SAFE_DIALOGS = (
     (
         "settings-validation-warning",
         ("SettingsWarning", "1.Continue", "Entertoconfirm"),
-        b"\r",
+        b"\r",  # acknowledge that invalid settings entries were skipped
+    ),
+    (
+        "chrome-extension-consent",
+        ("ClaudeinChromeextensiondetected", "Esctokeepbrowsertoolsoff"),
+        b"\x1b",  # decline: the remote session starts without browser tools
     ),
 )
 MAX_DISMISS = 3  # hard cap so a redraw loop can never turn into a keypress storm
-DISMISS_COOLDOWN = 2.0  # seconds between keypresses
+DISMISS_COOLDOWN = 1.0  # seconds between keypresses
 DISMISS_SETTLE = 0.6  # let the TUI finish mounting before typing into it
 
 # Only a literal `mcp__<server>__*` may carry a glob in the tool position of an
@@ -264,13 +274,19 @@ def pump(master: int, log: Path, auto_dismiss: bool) -> None:
     last_send = 0.0
     try:
         while True:
-            try:
-                chunk = os.read(master, 4096)
-            except OSError:
-                break
-            if not chunk:
-                break
-            sink.write(chunk)
+            # Poll rather than block: a dialog that finishes drawing during the
+            # cooldown then goes silent produces no further output, so a blocking
+            # read would never re-evaluate and the daemon would hang there.
+            ready, _, _ = select.select([master], [], [], 0.5)
+            chunk = b""
+            if ready:
+                try:
+                    chunk = os.read(master, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                sink.write(chunk)
             if not auto_dismiss or sends >= MAX_DISMISS:
                 continue
             recent = (recent + chunk)[-16384:]
