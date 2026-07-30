@@ -93,7 +93,14 @@ session can answer:
 |---|---|---|
 | **workspace trust** — "Is this a project you trust?" | first time a dir is opened | `--auto-trust` |
 | **external-includes** | that dir's `CLAUDE.md` uses `@import` | `--auto-trust` |
-| **Settings Warning** — "N values were skipped… 1. Continue" | any settings file has an invalid entry (e.g. an allow rule written `Read /path/**` instead of `Read(/path/**)`) | auto-dismiss, **on by default** |
+| **Settings Warning** — "N values were skipped… 1. Continue" | any settings file has an invalid entry (e.g. an allow rule written `Read /path/**` instead of `Read(/path/**)`) | auto-dismiss (Enter), **on by default** |
+| **Claude in Chrome** — "Yes, use my browser / keep browser tools off" | the Chrome extension is installed and no choice is recorded yet | auto-**decline** (Esc), on by default |
+
+Answering the Chrome prompt writes `claudeInChromeDefaultEnabled` into
+`~/.claude.json`, so declining it once means **new sessions default to browser
+tools off** — including your own desktop ones. Turn them back on with `/chrome`
+in an interactive session. The launcher declines rather than accepts because
+granting browser access is the owner's call, not the daemon's.
 
 `--auto-trust` (or `scripts/ensure_trusted.py <dir>` beforehand) declaratively
 sets `hasTrustDialogAccepted` and `hasClaudeMdExternalIncludesApproved` to `True`
