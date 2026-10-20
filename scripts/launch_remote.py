@@ -318,8 +318,13 @@ def main() -> None:
     ap.add_argument("--timeout", type=int, default=45, help="Seconds to wait for the session URL")
     ap.add_argument(
         "--model",
-        default="claude-opus-5[1m]",
-        help="Model for the remote session (alias or full name). Default: Opus 5 1M context.",
+        default="claude-opus-5-5",
+        help="Model for the remote session (alias or full name). Default: Opus 5.5.",
+    )
+    ap.add_argument(
+        "--effort",
+        default="medium",
+        help="Effort level for the remote session (passed to claude --effort). Default: medium.",
     )
     ap.add_argument(
         "--auto-trust",
@@ -458,7 +463,7 @@ def main() -> None:
                 os.close(fd)
             except OSError:
                 pass
-        argv = [claude, "--model", args.model, "--remote-control", name]
+        argv = [claude, "--model", args.model, "--effort", args.effort, "--remote-control", name]
         if not args.allow_chrome:
             # Keep the daemon out of the owner's Chrome. Two reasons: an unattended
             # phone-driven session has no business driving their real browser, and
